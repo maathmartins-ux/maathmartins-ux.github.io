@@ -3,6 +3,7 @@
 Os exemplos ruins sao montados em tempo de execucao (concatenacao) para que este
 arquivo, que tambem e publico, nao contenha nenhum dado com cara de verdadeiro.
 """
+import hashlib
 import subprocess
 
 import pytest
@@ -90,6 +91,47 @@ def test_lista_pessoal_ausente_devolve_vazia(tmp_path):
 
 def test_binario_e_barrado():
     assert V.problemas_de_conteudo("docs/logo.png", b"\x89PNG\x00\x00")
+
+
+# --- selos oficiais do YouTube: os unicos binarios aceitos, presos pelo hash ----------------
+
+SELO_ESCURO = "docs/developed-with-youtube-sentence-case-dark.png"
+SELO_CLARO = "docs/developed-with-youtube-sentence-case-light.png"
+
+
+def test_so_os_dois_selos_oficiais_sao_binarios_aceitos():
+    assert set(V.BINARIOS_OFICIAIS) == {SELO_ESCURO, SELO_CLARO}
+
+
+def test_selo_com_o_hash_registrado_passa(monkeypatch):
+    dados = b"\x89PNG\x00selo"
+    monkeypatch.setitem(V.BINARIOS_OFICIAIS, SELO_ESCURO, hashlib.sha256(dados).hexdigest())
+    assert V.problemas_de_nome(SELO_ESCURO) == []
+    assert V.problemas_de_conteudo(SELO_ESCURO, dados) == []
+
+
+def test_selo_adulterado_e_barrado():
+    erros = V.problemas_de_conteudo(SELO_CLARO, b"\x89PNG\x00outro")
+    assert erros and "hash" in erros[0]
+
+
+def test_png_com_outro_nome_continua_barrado():
+    caminho = "docs/developed-with-youtube-sentence-case-dark2.png"
+    assert V.problemas_de_nome(caminho)
+    assert V.problemas_de_conteudo(caminho, b"\x89PNG\x00selo")
+
+
+def test_recursos_locais_le_src_srcset_e_link():
+    texto = ('<link rel="stylesheet" href="estilo.css"><picture><source srcset="a.png 1x, b.png 2x">'
+             '<img src="c.png"></picture><a href="pagina.html">x</a><img src="https://fora.example/d.png">')
+    assert V.recursos_locais(texto) == ["estilo.css", "a.png", "b.png", "c.png"]
+
+
+def test_toda_imagem_e_estilo_das_paginas_existe_no_site():
+    """src/srcset/href de recurso sem o arquivo em docs/ = imagem quebrada no ar."""
+    for pagina in sorted((V.RAIZ / "docs").glob("*.html")):
+        for ref in V.recursos_locais(pagina.read_text(encoding="utf-8")):
+            assert (V.RAIZ / "docs" / ref).is_file(), f"{pagina.name}: falta docs/{ref}"
 
 
 # --- nomes de arquivo: lista branca -------------------------------------------------------

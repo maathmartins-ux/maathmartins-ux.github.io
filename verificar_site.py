@@ -14,6 +14,7 @@ A lista de termos pessoais (nome, e-mail, usuario do PC...) fica FORA do reposit
 em ~/.segredos/choque-sinaptico-site/lista_pessoal.txt (ou SITE_LISTA_PESSOAL):
 publicar a lista seria o proprio vazamento.
 """
+import hashlib
 import html
 import os
 import re
@@ -34,6 +35,18 @@ LISTA_BRANCA = re.compile(
     r"^(docs/[a-z0-9_-]+\.(html|css)|docs/\.nojekyll|tests/test_[a-z0-9_]+\.py"
     r"|\.githooks/(pre-commit|pre-push|commit-msg)"
     r"|\.gitignore|\.gitattributes|README\.md|pytest\.ini|verificar_site\.py)$")
+
+# --- binarios aceitos: so os selos oficiais "Developed with YouTube" ------------------------
+# Exigidos pelas diretrizes de marca da API do YouTube (developers.google.com/youtube/terms/
+# branding-guidelines) e baixados sem alteracao de developers.google.com/static/youtube/images/
+# (hash conferido em 07/12/2026). O hash prende o arquivo exato: qualquer outro binario, ou o
+# selo alterado, continua barrado.
+BINARIOS_OFICIAIS = {
+    "docs/developed-with-youtube-sentence-case-dark.png":
+        "89ee273e5ba7963078a91b0e4ec2e3ce186304778f1160d20552d4b5c2f3015f",
+    "docs/developed-with-youtube-sentence-case-light.png":
+        "b0a3ef7015b44b4ecb579248409a6435692d0e01848b8da35e1b6e0462548794",
+}
 
 # --- identidade de commit: so a noreply do GitHub ------------------------------------------
 IDENTIDADE_OK = re.compile(r"^\d+\+[\w-]+@users\.noreply\.github\.com$")
@@ -85,7 +98,7 @@ def carregar_lista_pessoal(caminho=None):
 
 def problemas_de_nome(caminho):
     """So o que esta na lista branca pode existir neste repositorio publico."""
-    if LISTA_BRANCA.match(caminho):
+    if LISTA_BRANCA.match(caminho) or caminho in BINARIOS_OFICIAIS:
         return []
     return [f"{caminho}: arquivo fora da lista branca do repositorio publico (ver LISTA_BRANCA)"]
 
@@ -107,6 +120,10 @@ def _vazamentos(texto, termos=()):
 
 def problemas_de_conteudo(caminho, dados, termos=()):
     """Vazamento de dado pessoal ou segredo em qualquer arquivo do repositorio."""
+    if caminho in BINARIOS_OFICIAIS:
+        if hashlib.sha256(dados).hexdigest() == BINARIOS_OFICIAIS[caminho]:
+            return []
+        return [f"{caminho}: nao e o selo oficial baixado (hash diferente do registrado)"]
     if b"\x00" in dados:
         return [f"{caminho}: arquivo binario nao previsto"]
     norm, achados = _vazamentos(dados.decode("utf-8", errors="replace"), termos)
@@ -163,6 +180,31 @@ class _LeitorHTML(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "head":
             self.no_head = False
+
+
+class _LeitorRecursos(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.refs = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in TAGS_DE_RECURSO:
+            return
+        for k, v in attrs:
+            if k not in ("src", "srcset", "href") or not v:
+                continue
+            for parte in v.split(","):            # srcset: "a.png 1x, b.png 2x"
+                url = parte.strip().split(" ")[0] if parte.strip() else ""
+                if url and ":" not in url and not url.startswith(("/", "#")):
+                    self.refs.append(url)
+
+
+def recursos_locais(texto):
+    """Arquivos do proprio site que a pagina carrega (img/source/link), na ordem em que aparecem."""
+    leitor = _LeitorRecursos()
+    leitor.feed(texto)
+    leitor.close()
+    return leitor.refs
 
 
 def problemas_de_html(caminho, texto):

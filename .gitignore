@@ -13,5 +13,7 @@
 !/docs/*.html
 !/docs/*.css
 !/docs/.nojekyll
+!/docs/developed-with-youtube-sentence-case-dark.png
+!/docs/developed-with-youtube-sentence-case-light.png
 /tests/*
 !/tests/test_*.py
